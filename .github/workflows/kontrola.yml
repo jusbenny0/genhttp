@@ -1,0 +1,66 @@
+name: Kontrola 1034
+on:
+  push:
+    branches: [ci/1034-kontrola]
+permissions:
+  contents: read
+env:
+  DOTNET_ROLL_FORWARD: Major
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: base, ref: 36d1e0bd41b9a4086dba3e00b816eed5a2334941 }
+          - { name: fix, ref: 5d545def0d368e5792cd75e55c99d6fe8f8dd738 }
+    name: probe ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          git show $GITHUB_SHA:Testing/Acceptance/KontrolaProbe.cs > /tmp/KontrolaProbe.cs
+          git checkout -q ${{ matrix.ref }}
+          cp /tmp/KontrolaProbe.cs Testing/Acceptance/
+          git show 5d545def0d368e5792cd75e55c99d6fe8f8dd738:Testing/Acceptance/Engine/Compliance/ComplianceTests.cs > Testing/Acceptance/Engine/Compliance/ComplianceTests.cs
+          git status --short
+      - uses: actions/setup-dotnet@v5
+        with: { global-json-file: global.json }
+      - run: |
+          sudo sysctl -w kernel.io_uring_disabled=0 || true
+          sudo modprobe tls || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq libmsquic || true
+      - name: Test
+        run: |
+          sudo prlimit --pid $$ --memlock=-1:-1 || true
+          export PROBE_OUT=$RUNNER_TEMP/probe.txt
+          rc=0
+          for f in net10.0 net11.0; do
+            echo "## $f" >> $PROBE_OUT
+            dotnet test Testing/Acceptance/GenHTTP.Testing.Acceptance.csproj -f $f -c Release -p:TreatWarningsAsErrors=false --logger "console;verbosity=normal" --filter "FullyQualifiedName~KontrolaProbe|FullyQualifiedName~ComplianceTests" || rc=1
+          done
+          echo "EXIT=$rc"
+      - run: cat $RUNNER_TEMP/probe.txt
+        if: always()
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "probe-${{ matrix.name }}", path: "${{ runner.temp }}/probe.txt" }
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: 5d545def0d368e5792cd75e55c99d6fe8f8dd738, persist-credentials: false }
+      - uses: actions/setup-dotnet@v5
+        with: { global-json-file: global.json }
+      - run: |
+          sudo sysctl -w kernel.io_uring_disabled=0 || true
+          sudo modprobe tls || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq libmsquic
+      - run: dotnet build GenHTTP.slnx -c Release
+      - run: |
+          sudo prlimit --pid $$ --memlock=-1:-1 || true
+          dotnet test GenHTTP.slnx --no-build -c Release
