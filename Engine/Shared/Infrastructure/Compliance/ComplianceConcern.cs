@@ -31,7 +31,7 @@ public sealed class ComplianceConcern(IHandler content) : IConcern
 
         if (header.Method == RequestMethod.Get || header.Method == RequestMethod.Head)
         {
-            if (header.Headers.ContainsKey(KnownHeaders.ContentLength) || header.Headers.ContainsKey(KnownHeaders.TransferEncoding))
+            if (AnnouncesBody(header.Headers))
             {
                 throw new ProviderException(ResponseStatus.BadRequest, "GET/HEAD requests must not contain a body");
             }
@@ -43,6 +43,37 @@ public sealed class ComplianceConcern(IHandler content) : IConcern
         }
 
         return content.HandleAsync(request);
+    }
+
+    /// <summary>
+    /// Checks whether the client announces a body. A single Content-Length of zero
+    /// declares that there is no content (RFC 9110, section 8.6).
+    /// </summary>
+    private static bool AnnouncesBody(IRequestHeaders headers)
+    {
+        var lengthFound = false;
+
+        for (var i = 0; i < headers.Count; i++)
+        {
+            var entry = headers.GetMemoryEntry(i);
+
+            if (entry.Key == KnownHeaders.TransferEncoding)
+            {
+                return true;
+            }
+
+            if (entry.Key == KnownHeaders.ContentLength)
+            {
+                if (lengthFound || !entry.Value.Span.SequenceEqual("0"u8))
+                {
+                    return true;
+                }
+
+                lengthFound = true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

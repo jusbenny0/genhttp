@@ -1,5 +1,8 @@
-﻿using GenHTTP.Api.Infrastructure;
+﻿using System.Net;
+
+using GenHTTP.Api.Infrastructure;
 using GenHTTP.Modules.Functional;
+using GenHTTP.Modules.IO;
 using GenHTTP.Modules.Layouting;
 
 namespace GenHTTP.Testing.Acceptance.Engine.Compliance;
@@ -41,6 +44,37 @@ public class ComplianceTests : WireTest
     public async Task TestGetWithBody(ServerEngine engine)
     {
         await TestAsync(["GET / HTTP/1.0", "Host: host", "Content-Length: 3", "", "123"], "400", Layout.Create(), engine);
+    }
+
+    [TestMethod]
+    [MultiEngineTest]
+    public async Task TestGetWithZeroContentLength(ServerEngine engine)
+    {
+        await using var host = await TestHost.RunAsync(Content.From(Resource.FromString("Hello World")), engine: engine);
+
+        using var request = host.GetRequest();
+
+        request.Content = new ByteArrayContent([]);
+
+        using var response = await host.GetResponseAsync(request);
+
+        await response.AssertStatusAsync(HttpStatusCode.OK);
+        Assert.AreEqual("Hello World", await response.GetContentAsync());
+    }
+
+    [TestMethod]
+    [MultiEngineTest]
+    public async Task TestHeadWithZeroContentLength(ServerEngine engine)
+    {
+        await using var host = await TestHost.RunAsync(Content.From(Resource.FromString("Hello World")), engine: engine);
+
+        using var request = host.GetRequest(method: HttpMethod.Head);
+
+        request.Content = new ByteArrayContent([]);
+
+        using var response = await host.GetResponseAsync(request);
+
+        await response.AssertStatusAsync(HttpStatusCode.OK);
     }
 
     [TestMethod]
